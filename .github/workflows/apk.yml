@@ -24,6 +24,11 @@ jobs:
           mv icon.svg www/icons/
       - run: npm i @capacitor/core @capacitor/cli @capacitor/android
       - run: npx cap add android
+      - name: Activar lector de música
+        run: |
+          D=android/app/src/main/java/com/onda/music
+          cp MusicScannerPlugin.java MainActivity.java $D/
+          sed -i 's#</manifest>#<uses-permission android:name="android.permission.READ_MEDIA_AUDIO"/><uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32"/></manifest>#' android/app/src/main/AndroidManifest.xml
       - run: npx cap sync android
       - run: cd android && chmod +x gradlew && ./gradlew assembleDebug
       - uses: actions/upload-artifact@v4
