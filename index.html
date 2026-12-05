@@ -1,0 +1,63 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#0c0b14">
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="icons/icon.svg">
+<link rel="stylesheet" href="css/styles.css">
+<title>Onda</title>
+</head>
+<body>
+<header class="top"><h1 id="title">Biblioteca</h1><button id="addBtn" class="btn">Añadir música</button></header>
+<input type="file" id="file" accept="audio/*" multiple hidden>
+<main id="view"></main>
+
+<div id="mini" class="mini hidden">
+  <div id="mCover" class="cover"></div>
+  <div class="meta"><b id="mTitle"></b><span id="mArtist"></span></div>
+  <button id="mPlay" class="ic big" aria-label="Reproducir o pausar"></button>
+  <div id="bar" class="bar"></div>
+</div>
+
+<nav class="tabs">
+  <button data-t="lib"><span data-ic="lib"></span>Biblioteca</button>
+  <button data-t="fav"><span data-ic="heart"></span>Favoritos</button>
+  <button data-t="lists"><span data-ic="list"></span>Listas</button>
+</nav>
+
+<section id="full" class="full" aria-label="Reproductor">
+  <button id="fClose" class="ic" aria-label="Cerrar reproductor" data-ic="down"></button>
+  <div id="fCover" class="art-big"></div>
+  <div class="info">
+    <div class="meta"><h2 id="fTitle"></h2><p id="fArtist"></p></div>
+    <button id="fFav" class="ic fav" aria-label="Favorito" data-ic="heart"></button>
+  </div>
+  <div class="seekbox">
+    <input id="seek" type="range" min="0" max="1000" value="0" aria-label="Progreso">
+    <div class="times"><span id="cur">0:00</span><span id="dur">0:00</span></div>
+  </div>
+  <div class="ctl">
+    <button id="fPrev" class="ic" aria-label="Anterior" data-ic="prev"></button>
+    <button id="fBack" class="sk" aria-label="Retroceder 10 segundos">−10</button>
+    <button id="fPlay" class="play" aria-label="Reproducir o pausar"></button>
+    <button id="fFwd" class="sk" aria-label="Adelantar 10 segundos">+10</button>
+    <button id="fNext" class="ic" aria-label="Siguiente" data-ic="next"></button>
+  </div>
+  <label class="volrow"><span data-ic="vol"></span><input id="vol" type="range" min="0" max="1" step="0.01" aria-label="Volumen"></label>
+</section>
+
+<div id="sheet" class="sheet">
+  <div class="back"></div>
+  <div class="panel"><h3 id="sheetT"></h3><div id="sheetB"></div><button class="opt" id="sheetX">Cancelar</button></div>
+</div>
+
+<div id="dlg" class="dlg">
+  <form id="dlgF"><h3 id="dlgT"></h3><input id="dlgI" maxlength="40" autocomplete="off" placeholder="Nombre">
+    <div class="acts"><button type="button" id="dlgC" class="opt">Cancelar</button><button class="btn">Guardar</button></div></form>
+</div>
+<div id="toast" class="toast" role="status"></div>
+<script src="js/app.js"></script>
+</body>
+</html>
