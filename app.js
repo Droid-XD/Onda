@@ -56,6 +56,44 @@ async function importFiles(files){
   refresh();toast(n?(n+(n>1?' canciones añadidas':' canción añadida')):'Esas canciones ya estaban en tu biblioteca');
 }
 
+/* ===== Música del teléfono (solo en la app Android) ===== */
+const NATIVE=!!(window.Capacitor&&Capacitor.isNativePlatform&&Capacitor.isNativePlatform());
+const Scan=NATIVE?Capacitor.registerPlugin('MusicScanner'):null;
+let syncing=false,asked=false;
+async function syncDevice(manual){
+  if(!Scan||syncing)return;syncing=true;
+  try{
+    const {granted}=await Scan.requestAccess();
+    if(!granted){if(manual||!asked)toast('Permite el acceso a la música para ver tus canciones');asked=true;return}
+    const {songs}=await Scan.scan();
+    const have=new Map(S.songs.filter(s=>s.dev).map(s=>[s.id,s]));
+    const seen=new Set(),add=[];
+    for(const d of songs){
+      const id='d'+d.id;seen.add(id);
+      const old=have.get(id);
+      if(old){old.uri=d.uri;continue}
+      const p=parseName(d.name||d.title);
+      add.push({id,key:id,title:d.title||p.title,artist:d.artist||p.artist,dur:d.dur,added:d.added||Date.now(),dev:1,uri:d.uri,mime:d.mime});
+    }
+    const gone=[...have.keys()].filter(id=>!seen.has(id));
+    if(add.length||gone.length){
+      const t=(await DB).transaction('meta','readwrite'),m=t.objectStore('meta');
+      add.forEach(x=>m.put(x));gone.forEach(id=>m.delete(id));
+      await new Promise((ok,no)=>{t.oncomplete=ok;t.onerror=()=>no(t.error)});
+      S.songs=S.songs.filter(s=>!gone.includes(s.id)).concat(add);
+      gone.forEach(dropFromQueue);
+      refresh();
+      if(add.length)toast(add.length+(add.length>1?' canciones encontradas':' canción encontrada'));
+    }
+  }catch{toast('No se pudo leer la música del teléfono')}
+  finally{syncing=false}
+}
+async function devBlob(s){
+  const r=await fetch(Capacitor.convertFileSrc(s.uri));
+  if(!r.ok)throw 0;
+  return new Blob([await r.arrayBuffer()],{type:s.mime||'audio/mpeg'});
+}
+
 /* ===== Reproductor ===== */
 const au=new Audio();au.preload='auto';au.volume=S.vol;
 let url='',tok=0,drag=false;
@@ -64,7 +102,7 @@ async function load(){
   const s=byId(S.queue[S.idx]);if(!s)return;
   const my=++tok;paintPlayer();
   try{
-    const b=await req((await store('blob')).get(s.id));
+    const b=s.dev?await devBlob(s):await req((await store('blob')).get(s.id));
     if(my!==tok)return;
     if(!b)throw 0;
     if(url)URL.revokeObjectURL(url);
@@ -165,7 +203,7 @@ function songMenu(s){
   const l=S.tab==='lists'&&S.lists.find(x=>x.id===S.listId);
   const it=[{label:'Añadir a una lista',fn:()=>addTo(s.id)}];
   if(l)it.push({label:'Quitar de esta lista',fn:()=>{l.ids=l.ids.filter(i=>i!==s.id);save();refresh()}});
-  it.push({label:'Eliminar de la biblioteca',bad:1,fn:()=>sheet('¿Eliminar «'+s.title+'»?',[{label:'Sí, eliminar',bad:1,fn:()=>delSong(s)}])});
+  if(!s.dev)it.push({label:'Eliminar de la biblioteca',bad:1,fn:()=>sheet('¿Eliminar «'+s.title+'»?',[{label:'Sí, eliminar',bad:1,fn:()=>delSong(s)}])});
   sheet(s.title,it);
 }
 async function delSong(s){
@@ -184,7 +222,7 @@ const view=$('view');
 const sorters={recent:(a,b)=>b.added-a.added,title:(a,b)=>a.title.localeCompare(b.title,'es'),artist:(a,b)=>a.artist.localeCompare(b.artist,'es')};
 const refresh=()=>$('list')?fill():render();
 const curList=()=>S.lists.find(l=>l.id===S.listId);
-const empty=(ico,t,p,btn)=>`<div class="empty"><div class="blob">${ico}</div><h2>${t}</h2><p>${p}</p>${btn?'<button class="btn" data-add>Añadir música</button>':''}</div>`;
+const empty=(ico,t,p,btn)=>`<div class="empty"><div class="blob">${ico}</div><h2>${t}</h2><p>${p}</p>${btn?(NATIVE?'<button class="btn" data-scan>Buscar música del teléfono</button>':'<button class="btn" data-add>Añadir música</button>'):''}</div>`;
 
 function render(){
   const L=S.tab==='lists'&&S.listId?curList():null;if(S.tab==='lists'&&S.listId&&!L)S.listId=null;
@@ -219,6 +257,7 @@ view.onclick=e=>{
   if(el=g('[data-more]'))return songMenu(byId(el.dataset.more));
   if(el=g('.row'))return play(S.cur,+el.dataset.i);
   if(el=g('[data-l]')){S.listId=el.dataset.l;return render()}
+  if(g('[data-scan]'))return syncDevice(true);
   if(g('[data-add]'))return $('file').click();
   if(g('#newList'))return newList();
   if(g('#back')){S.listId=null;return render()}
@@ -243,6 +282,7 @@ $('mini').onclick=e=>{if(!e.target.closest('#mPlay'))openFull()};
   document.querySelectorAll('[data-ic]').forEach(e=>e.innerHTML=I(e.dataset.ic));
   try{S.songs=await req((await store('meta')).getAll())}catch{toast('No se pudo abrir la biblioteca')}
   render();paintState();
+  if(NATIVE){syncDevice();document.addEventListener('visibilitychange',()=>{if(!document.hidden)syncDevice()})}
   navigator.storage?.persist?.();
   if('serviceWorker' in navigator&&location.protocol.startsWith('http'))navigator.serviceWorker.register('sw.js').catch(()=>{});
 })();
