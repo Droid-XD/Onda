@@ -168,10 +168,25 @@ if('mediaSession' in navigator){const m=navigator.mediaSession;
   [['play',()=>au.play()],['pause',()=>au.pause()],['previoustrack',prev],['nexttrack',()=>step(1)],['seekbackward',()=>skip(-10)],['seekforward',()=>skip(10)]]
   .forEach(([a,f])=>{try{m.setActionHandler(a,f)}catch{}})}
 
-/* Pantalla completa del reproductor (el botón «atrás» de Android la cierra) */
-const openFull=()=>{if(!$('full').classList.contains('open')){$('full').classList.add('open');history.pushState({f:1},'')}};
-const closeFull=()=>{if($('full').classList.contains('open'))history.back()};
-addEventListener('popstate',()=>$('full').classList.remove('open'));
+/* Pantalla completa y botón «atrás»: atrás cierra lo abierto o vuelve a la biblioteca,
+   y mientras hay música cargada nunca saca al usuario de la app */
+const openFull=()=>$('full').classList.add('open');
+const closeFull=()=>$('full').classList.remove('open');
+let trapped=false;
+const trap=()=>{if(!trapped){history.pushState({s:1},'');trapped=true}};
+addEventListener('popstate',()=>{
+  trapped=false;let used=true;
+  if($('sheet').classList.contains('open'))closeSheet();
+  else if($('dlg').classList.contains('open'))$('dlgC').click();
+  else if($('full').classList.contains('open'))closeFull();
+  else if(S.tab==='lists'&&S.listId){S.listId=null;render()}
+  else if(S.tab!=='lib'){S.tab='lib';render()}
+  else used=false;
+  if(used||S.idx>=0)trap();
+  else toast('Pulsa atrás otra vez para salir');
+});
+document.addEventListener('pointerdown',trap,true);
+trap();
 
 /* ===== Menús y diálogos ===== */
 function sheet(title,items){
