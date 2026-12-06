@@ -24,6 +24,12 @@ jobs:
           mv icon.svg www/icons/
       - run: npm i @capacitor/core @capacitor/cli @capacitor/android
       - run: npx cap add android
+      - name: Icono de la app
+        run: |
+          mkdir -p assets
+          npm i -D @capacitor/assets sharp
+          node icon.js
+          npx capacitor-assets generate --android
       - name: Activar música del teléfono y segundo plano
         run: |
           D=android/app/src/main/java/com/onda/music
