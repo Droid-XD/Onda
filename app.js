@@ -57,8 +57,13 @@ async function importFiles(files){
 }
 
 /* ===== Música del teléfono (solo en la app Android) ===== */
-const NATIVE=!!(window.Capacitor&&Capacitor.isNativePlatform&&Capacitor.isNativePlatform());
-const Scan=NATIVE?Capacitor.registerPlugin('MusicScanner'):null;
+const CAP=window.Capacitor;
+let NATIVE=false,Scan=null;
+try{
+  NATIVE=!!(CAP&&(typeof CAP.isNativePlatform==='function'?CAP.isNativePlatform():CAP.isNative));
+  if(NATIVE)Scan=(CAP.Plugins&&CAP.Plugins.MusicScanner)||(typeof CAP.registerPlugin==='function'?CAP.registerPlugin('MusicScanner'):null);
+}catch(e){Scan=null}
+const devSrc=u=>typeof CAP.convertFileSrc==='function'?CAP.convertFileSrc(u):u.replace('content:/',location.origin+'/_capacitor_content_');
 let syncing=false,asked=false;
 async function syncDevice(manual){
   if(!Scan||syncing)return;syncing=true;
@@ -89,7 +94,7 @@ async function syncDevice(manual){
   finally{syncing=false}
 }
 async function devBlob(s){
-  const r=await fetch(Capacitor.convertFileSrc(s.uri));
+  const r=await fetch(devSrc(s.uri));
   if(!r.ok)throw 0;
   return new Blob([await r.arrayBuffer()],{type:s.mime||'audio/mpeg'});
 }
@@ -282,7 +287,7 @@ $('mini').onclick=e=>{if(!e.target.closest('#mPlay'))openFull()};
   document.querySelectorAll('[data-ic]').forEach(e=>e.innerHTML=I(e.dataset.ic));
   try{S.songs=await req((await store('meta')).getAll())}catch{toast('No se pudo abrir la biblioteca')}
   render();paintState();
-  if(NATIVE){syncDevice();document.addEventListener('visibilitychange',()=>{if(!document.hidden)syncDevice()})}
+  if(Scan){syncDevice();document.addEventListener('visibilitychange',()=>{if(!document.hidden)syncDevice()})}
   navigator.storage?.persist?.();
-  if('serviceWorker' in navigator&&location.protocol.startsWith('http'))navigator.serviceWorker.register('sw.js').catch(()=>{});
+  if(!NATIVE&&'serviceWorker' in navigator&&location.protocol.startsWith('http'))navigator.serviceWorker.register('sw.js').catch(()=>{});
 })();
