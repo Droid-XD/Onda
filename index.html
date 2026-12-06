@@ -28,8 +28,12 @@
 </nav>
 
 <section id="full" class="full" aria-label="Reproductor">
-  <button id="fClose" class="ic" aria-label="Cerrar reproductor" data-ic="down"></button>
+  <div class="fhead">
+    <button id="fClose" class="ic" aria-label="Cerrar reproductor" data-ic="down"></button>
+    <button id="fLyr" class="pill" aria-label="Mostrar letra">Letra</button>
+  </div>
   <div id="fCover" class="art-big"></div>
+  <div id="lyr" class="lyr" aria-live="polite"></div>
   <div class="info">
     <div class="meta"><h2 id="fTitle"></h2><p id="fArtist"></p></div>
     <button id="fFav" class="ic fav" aria-label="Favorito" data-ic="heart"></button>

@@ -17,14 +17,17 @@ let tt;function toast(m){const t=$('toast');t.textContent=m;t.classList.add('sho
 
 /* ===== Estado y datos guardados ===== */
 const LS='onda.v1';
-const S={songs:[],favs:new Set(),lists:[],tab:'lib',listId:null,q:'',sort:'recent',vol:1,queue:[],idx:-1,cur:[]};
-try{const d=JSON.parse(localStorage.getItem(LS)||'{}');S.favs=new Set(d.favs||[]);S.lists=d.lists||[];S.vol=d.vol??1;S.sort=d.sort||'recent'}catch{}
-const save=()=>{try{localStorage.setItem(LS,JSON.stringify({favs:[...S.favs],lists:S.lists,vol:S.vol,sort:S.sort}))}catch{toast('No se pudo guardar')}};
+const S={lyr:false,songs:[],favs:new Set(),lists:[],tab:'lib',listId:null,q:'',sort:'recent',vol:1,queue:[],idx:-1,cur:[]};
+try{const d=JSON.parse(localStorage.getItem(LS)||'{}');S.favs=new Set(d.favs||[]);S.lists=d.lists||[];S.vol=d.vol??1;S.sort=d.sort||'recent';S.lyr=!!d.lyr}catch{}
+const save=()=>{try{localStorage.setItem(LS,JSON.stringify({favs:[...S.favs],lists:S.lists,vol:S.vol,sort:S.sort,lyr:S.lyr}))}catch{toast('No se pudo guardar')}};
 const byId=id=>S.songs.find(s=>s.id===id);
 
 /* Canciones: metadatos y archivos en IndexedDB (persisten al cerrar la app) */
-const DB=new Promise((ok,no)=>{const r=indexedDB.open('onda',1);
-  r.onupgradeneeded=()=>{r.result.createObjectStore('meta',{keyPath:'id'});r.result.createObjectStore('blob')};
+const DB=new Promise((ok,no)=>{const r=indexedDB.open('onda',2);
+  r.onupgradeneeded=()=>{const d=r.result;
+    if(!d.objectStoreNames.contains('meta'))d.createObjectStore('meta',{keyPath:'id'});
+    if(!d.objectStoreNames.contains('blob'))d.createObjectStore('blob');
+    if(!d.objectStoreNames.contains('lyrics'))d.createObjectStore('lyrics')};
   r.onsuccess=()=>ok(r.result);r.onerror=()=>no(r.error)});
 const req=r=>new Promise((ok,no)=>{r.onsuccess=()=>ok(r.result);r.onerror=()=>no(r.error)});
 const store=async(n,m='readonly')=>(await DB).transaction(n,m).objectStore(n);
@@ -136,7 +139,7 @@ au.onloadedmetadata=()=>{$('dur').textContent=fmt(au.duration);pushSoon()};
 au.ontimeupdate=()=>{
   const d=au.duration||0,r=d?au.currentTime/d:0;
   if(!drag){$('seek').value=r*1000;pct($('seek'))}
-  $('cur').textContent=fmt(au.currentTime);$('bar').style.width=r*100+'%';
+  $('cur').textContent=fmt(au.currentTime);$('bar').style.width=r*100+'%';lyrTick();
 };
 const pct=el=>el.style.setProperty('--p',(el.value-el.min)/(el.max-el.min)*100+'%');
 function paintState(){
@@ -154,6 +157,7 @@ function paintPlayer(){
   $('mArtist').textContent=$('fArtist').textContent=s.artist;
   $('mCover').style.background=$('fCover').style.background=grad(s.title);
   $('mCover').textContent=$('fCover').textContent=ini;
+  if(lyr.id!==s.id)loadLyrics(s);
   $('dur').textContent=fmt(s.dur);$('cur').textContent='0:00';$('seek').value=0;pct($('seek'));
   $('fFav').dataset.fav=s.id;$('fFav').classList.toggle('on',S.favs.has(s.id));
   if('mediaSession' in navigator)navigator.mediaSession.metadata=new MediaMetadata({title:s.title,artist:s.artist,album:'Onda'});
@@ -195,6 +199,91 @@ window.ondaCmd=c=>{
   else if(c==='prev')prev();
   else if(c.startsWith('seek:')&&au.duration)au.currentTime=Math.min(+c.slice(5),au.duration);
 };
+
+/* ===== Letras (se buscan en LRCLIB al elegir la canción y se guardan en el teléfono) ===== */
+let lyr={id:null,st:'load',lines:[],plain:'',cur:-1},lyrTok=0,lyrHold=0;
+const clean=s=>s.replace(/\s*[\(\[][^\)\]]*[\)\]]/g,'').replace(/\s+(feat\.?|ft\.?)\s.*$/i,'').replace(/\s+/g,' ').trim();
+const firstArtist=a=>a.split(/\s*(?:,|&|;|\/|\sy\s|\sx\s|\sft\.?\s|\sfeat\.?\s)\s*/i)[0].trim();
+async function httpJson(url){
+  if(Scan&&Scan.httpGet){const r=await Scan.httpGet({url});if(r.status===404)return null;if(r.status!==200)throw 0;return JSON.parse(r.body)}
+  const c=new AbortController(),t=setTimeout(()=>c.abort(),9000);
+  try{const r=await fetch(url,{signal:c.signal});if(r.status===404)return null;if(!r.ok)throw 0;return await r.json()}finally{clearTimeout(t)}
+}
+async function findLyrics(s){
+  const title=clean(s.title)||s.title,artist=/desconocid/i.test(s.artist)?'':firstArtist(s.artist),d=s.dur||0;
+  const tries=[];
+  if(artist)tries.push([{track_name:title,artist_name:artist},30,false]);
+  tries.push([{q:(artist+' '+title).trim()},30,false]);
+  tries.push([{track_name:title},15,true]);
+  let net=false;
+  for(const [p,tol,exact] of tries){
+    let a;try{a=await httpJson('https://lrclib.net/api/search?'+new URLSearchParams(p))}catch{net=true;continue}
+    a=(Array.isArray(a)?a:[]).filter(x=>(x.syncedLyrics||x.plainLyrics)&&(!d||!x.duration||Math.abs(x.duration-d)<=tol)&&(!exact||norm(x.trackName||'')===norm(title)));
+    if(!a.length)continue;
+    const sc=x=>Math.abs((x.duration||d)-d)+(x.syncedLyrics?0:10);
+    a.sort((x,y)=>sc(x)-sc(y));
+    return{synced:a[0].syncedLyrics||'',plain:a[0].plainLyrics||''};
+  }
+  return net?'offline':null;
+}
+function parseLrc(t){
+  const out=[];
+  for(const ln of t.split(/\r?\n/)){
+    const m=[...ln.matchAll(/\[(\d+):(\d+(?:\.\d+)?)\]/g)];
+    if(!m.length)continue;
+    const x=ln.replace(/\[[^\]]*\]/g,'').trim();
+    m.forEach(k=>out.push({t:+k[1]*60+ +k[2],x}));
+  }
+  return out.sort((a,b)=>a.t-b.t);
+}
+async function loadLyrics(s){
+  const my=++lyrTok;lyr={id:s.id,st:'load',lines:[],plain:'',cur:-1};paintLyr();
+  let c=null;
+  try{
+    c=await req((await store('lyrics')).get(s.id));
+    if(!c||(c.st==='none'&&Date.now()-c.ts>3*864e5)){
+      const r=await findLyrics(s);
+      if(my!==lyrTok)return;
+      if(r==='offline'){lyr.st='offline';return paintLyr()}
+      c=r?{st:'ok',synced:r.synced,plain:r.plain,ts:Date.now()}:{st:'none',ts:Date.now()};
+      try{await req((await store('lyrics','readwrite')).put(c,s.id))}catch{}
+    }
+  }catch{if(my===lyrTok){lyr.st='offline';paintLyr()}return}
+  if(my!==lyrTok)return;
+  const lines=c.synced?parseLrc(c.synced):[];
+  lyr={id:s.id,st:lines.length?'synced':c.plain?'plain':'none',lines,plain:c.plain||'',cur:-1};
+  paintLyr();
+}
+function paintLyr(){
+  let h;
+  if(lyr.st==='load')h='<p class="msg">Buscando letra…</p>';
+  else if(lyr.st==='offline')h='<p class="msg">No se pudo buscar la letra. Revisa tu conexión.</p><button class="pill" id="lyrRetry">Reintentar</button>';
+  else if(lyr.st==='none')h='<p class="msg">No encontré la letra de esta canción.</p>';
+  else if(lyr.st==='plain')h='<div class="plain">'+esc(lyr.plain).replace(/\n/g,'<br>')+'</div><p class="src">Letras de LRCLIB</p>';
+  else h='<div class="pad"></div>'+lyr.lines.map((l,i)=>`<p class="ln" data-i="${i}">${esc(l.x||'♪')}</p>`).join('')+'<div class="pad"></div><p class="src">Letras de LRCLIB</p>';
+  $('lyr').innerHTML=h;$('lyr').scrollTop=0;lyrTick(true);
+}
+function lyrTick(force){
+  if(lyr.st!=='synced')return;
+  const t=au.currentTime+0.3;let i=-1;
+  for(let k=0;k<lyr.lines.length;k++){if(lyr.lines[k].t<=t)i=k;else break}
+  if(i===lyr.cur&&!force)return;
+  lyr.cur=i;
+  const els=$('lyr').querySelectorAll('.ln');
+  els.forEach((e,k)=>e.classList.toggle('on',k===i));
+  if(i>=0&&$('full').classList.contains('lyrics')&&(force||Date.now()-lyrHold>3000)){
+    const e=els[i],box=$('lyr');
+    box.scrollTo({top:e.offsetTop-box.clientHeight/2+e.clientHeight/2,behavior:force?'auto':'smooth'});
+  }
+}
+$('lyr').addEventListener('touchstart',()=>lyrHold=Date.now(),{passive:true});
+$('lyr').addEventListener('wheel',()=>lyrHold=Date.now(),{passive:true});
+$('lyr').onclick=e=>{
+  const p=e.target.closest('.ln');
+  if(p&&lyr.lines[+p.dataset.i]){au.currentTime=lyr.lines[+p.dataset.i].t;lyrHold=0;lyrTick(true)}
+  if(e.target.id==='lyrRetry'){const s=byId(S.queue[S.idx]);if(s)loadLyrics(s)}
+};
+$('fLyr').onclick=()=>{S.lyr=!S.lyr;save();$('full').classList.toggle('lyrics',S.lyr);$('fLyr').classList.toggle('on',S.lyr);if(S.lyr)lyrTick(true)};
 
 /* ===== Menús y diálogos ===== */
 function sheet(title,items){
@@ -308,6 +397,7 @@ $('mini').onclick=e=>{if(!e.target.closest('#mPlay'))openFull()};
 /* ===== Inicio ===== */
 (async()=>{
   document.querySelectorAll('[data-ic]').forEach(e=>e.innerHTML=I(e.dataset.ic));
+  $('full').classList.toggle('lyrics',S.lyr);$('fLyr').classList.toggle('on',S.lyr);
   try{S.songs=await req((await store('meta')).getAll())}catch{toast('No se pudo abrir la biblioteca')}
   render();paintState();
   if(Scan){syncVol();setInterval(syncVol,500);syncDevice();document.addEventListener('visibilitychange',()=>{if(!document.hidden)syncDevice()})}

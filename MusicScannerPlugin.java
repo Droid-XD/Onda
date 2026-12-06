@@ -8,6 +8,10 @@ import android.database.Cursor;
 import android.net.Uri;
 import android.media.AudioManager;
 import android.os.Build;
+import java.io.ByteArrayOutputStream;
+import java.io.InputStream;
+import java.net.HttpURLConnection;
+import java.net.URL;
 import android.webkit.WebView;
 import android.provider.MediaStore;
 import java.util.ArrayList;
@@ -87,6 +91,35 @@ public class MusicScannerPlugin extends Plugin {
     public void stopPlayback(PluginCall call) {
         getContext().stopService(new Intent(getContext(), MusicService.class));
         call.resolve();
+    }
+
+    // Descarga de letras (solo lrclib.net); se hace aquí para evitar bloqueos CORS del WebView
+    @PluginMethod
+    public void httpGet(PluginCall call) {
+        String u = call.getString("url");
+        if (u == null || !u.startsWith("https://lrclib.net/api/")) { call.reject("URL no permitida"); return; }
+        HttpURLConnection c = null;
+        try {
+            c = (HttpURLConnection) new URL(u).openConnection();
+            c.setConnectTimeout(8000);
+            c.setReadTimeout(10000);
+            c.setRequestProperty("User-Agent", "Onda/1.0 (reproductor de musica personal)");
+            c.setRequestProperty("Accept", "application/json");
+            int code = c.getResponseCode();
+            InputStream in = code >= 400 ? c.getErrorStream() : c.getInputStream();
+            ByteArrayOutputStream bo = new ByteArrayOutputStream();
+            byte[] buf = new byte[8192];
+            int n;
+            while (in != null && (n = in.read(buf)) > 0) bo.write(buf, 0, n);
+            JSObject r = new JSObject();
+            r.put("status", code);
+            r.put("body", bo.toString("UTF-8"));
+            call.resolve(r);
+        } catch (Exception e) {
+            call.reject(String.valueOf(e.getMessage()));
+        } finally {
+            if (c != null) c.disconnect();
+        }
     }
 
     @PluginMethod

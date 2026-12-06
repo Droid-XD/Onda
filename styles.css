@@ -92,3 +92,17 @@ input[type=range]::-moz-range-thumb{width:16px;height:16px;border:0;border-radiu
 .toast{position:fixed;z-index:70;top:calc(var(--st) + 14px);left:50%;transform:translate(-50%,-20px);background:#2a2840;padding:10px 18px;border-radius:99px;font-size:14px;opacity:0;pointer-events:none;transition:.3s;max-width:90vw;text-align:center}
 .toast.show{opacity:1;transform:translate(-50%,0)}
 @media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+
+.fhead{display:flex;justify-content:space-between;align-items:center}
+.pill{padding:8px 18px;border-radius:99px;border:1.5px solid var(--line);font-size:14px;font-weight:600;color:var(--mut);transition:background .2s,color .2s}
+.pill.on{background:#fff;color:#14121f;border-color:#fff}
+.lyr{display:none;flex:1 1 0;min-height:160px;overflow-y:auto;position:relative;text-align:center;padding:0 4px;scrollbar-width:none;-webkit-mask-image:linear-gradient(transparent,#000 10%,#000 90%,transparent);mask-image:linear-gradient(transparent,#000 10%,#000 90%,transparent)}
+.lyr::-webkit-scrollbar{display:none}
+.full.lyrics .art-big{display:none}
+.full.lyrics .lyr{display:block}
+.lyr .ln{font-size:23px;font-weight:700;line-height:1.35;margin:16px 0;color:rgba(255,255,255,.32);cursor:pointer;transition:color .3s,transform .3s}
+.lyr .ln.on{color:#fff;transform:scale(1.04)}
+.lyr .plain{font-size:18px;line-height:1.7;color:rgba(255,255,255,.88);padding:24px 0 12px}
+.lyr .msg{color:var(--mut);margin:40% 0 14px}
+.lyr .src{font-size:11px;color:var(--mut);margin:18px 0 24px}
+.lyr .pad{height:38%}
