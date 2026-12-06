@@ -1,4 +1,4 @@
-name: Onda
+name: Crear APK
 on:
   push:
     branches: [main]
@@ -38,8 +38,13 @@ jobs:
         run: |
           mkdir -p ~/.android
           cp onda.keystore ~/.android/debug.keystore
+          printf '%s\n' "android.signingConfigs.debug.storeFile = file('$PWD/onda.keystore')" "android.signingConfigs.debug.storePassword = 'android'" "android.signingConfigs.debug.keyAlias = 'androiddebugkey'" "android.signingConfigs.debug.keyPassword = 'android'" >> android/app/build.gradle
           sed -i -E "s/versionCode[ =]+[0-9]+/versionCode ${{ github.run_number }}/" android/app/build.gradle
       - run: cd android && chmod +x gradlew && ./gradlew assembleDebug
+      - name: Huella de la firma
+        run: |
+          B=$ANDROID_HOME/build-tools/$(ls $ANDROID_HOME/build-tools | sort -V | tail -1)
+          $B/apksigner verify --print-certs android/app/build/outputs/apk/debug/app-debug.apk | grep SHA-256 || true
       - uses: actions/upload-artifact@v4
         with:
           name: Onda-APK
