@@ -124,7 +124,9 @@ function dropFromQueue(id){
   if(k===S.idx){tok++;au.pause();au.removeAttribute('src');au.load();S.idx=-1;S.queue=[];paintPlayer()}
   else if(k<S.idx)S.idx--;
 }
-au.onplay=au.onpause=paintState;
+let svcT;
+au.onplay=()=>{paintState();clearTimeout(svcT);const s=byId(S.queue[S.idx]);if(Scan&&s)Scan.startPlayback({title:s.title,artist:s.artist}).catch(()=>{})};
+au.onpause=()=>{paintState();clearTimeout(svcT);svcT=setTimeout(()=>{if(au.paused&&Scan)Scan.stopPlayback().catch(()=>{})},5000)};
 au.onended=()=>{if(S.idx<S.queue.length-1)step(1);else{au.currentTime=0;paintState()}};
 au.onerror=()=>{if(au.src)toast('Error al reproducir el archivo')};
 au.onloadedmetadata=()=>{$('dur').textContent=fmt(au.duration)};

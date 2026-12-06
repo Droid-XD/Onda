@@ -2,10 +2,13 @@ package com.onda.music;
 
 import android.Manifest;
 import android.content.ContentUris;
+import android.content.Intent;
 import android.database.Cursor;
 import android.net.Uri;
 import android.os.Build;
 import android.provider.MediaStore;
+import java.util.ArrayList;
+import java.util.List;
 import com.getcapacitor.JSArray;
 import com.getcapacitor.JSObject;
 import com.getcapacitor.PermissionState;
@@ -18,7 +21,8 @@ import com.getcapacitor.annotation.PermissionCallback;
 
 @CapacitorPlugin(name = "MusicScanner", permissions = {
     @Permission(alias = "audio", strings = { Manifest.permission.READ_MEDIA_AUDIO }),
-    @Permission(alias = "storage", strings = { Manifest.permission.READ_EXTERNAL_STORAGE })
+    @Permission(alias = "storage", strings = { Manifest.permission.READ_EXTERNAL_STORAGE }),
+    @Permission(alias = "notif", strings = { Manifest.permission.POST_NOTIFICATIONS })
 })
 public class MusicScannerPlugin extends Plugin {
     private String alias() { return Build.VERSION.SDK_INT >= 33 ? "audio" : "storage"; }
@@ -26,8 +30,11 @@ public class MusicScannerPlugin extends Plugin {
 
     @PluginMethod
     public void requestAccess(PluginCall call) {
-        if (granted()) { reply(call); return; }
-        requestPermissionForAlias(alias(), call, "accessResult");
+        List<String> need = new ArrayList<>();
+        if (!granted()) need.add(alias());
+        if (Build.VERSION.SDK_INT >= 33 && getPermissionState("notif") != PermissionState.GRANTED) need.add("notif");
+        if (need.isEmpty()) { reply(call); return; }
+        requestPermissionForAliases(need.toArray(new String[0]), call, "accessResult");
     }
 
     @PermissionCallback
@@ -37,6 +44,24 @@ public class MusicScannerPlugin extends Plugin {
         JSObject r = new JSObject();
         r.put("granted", granted());
         call.resolve(r);
+    }
+
+    @PluginMethod
+    public void startPlayback(PluginCall call) {
+        try {
+            Intent i = new Intent(getContext(), MusicService.class);
+            i.putExtra("title", call.getString("title", "Onda"));
+            i.putExtra("artist", call.getString("artist", ""));
+            if (Build.VERSION.SDK_INT >= 26) getContext().startForegroundService(i);
+            else getContext().startService(i);
+            call.resolve();
+        } catch (Exception e) { call.reject(String.valueOf(e.getMessage())); }
+    }
+
+    @PluginMethod
+    public void stopPlayback(PluginCall call) {
+        getContext().stopService(new Intent(getContext(), MusicService.class));
+        call.resolve();
     }
 
     private static String s(String v) { return v == null ? "" : v; }
