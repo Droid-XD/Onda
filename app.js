@@ -100,7 +100,7 @@ async function devBlob(s){
 }
 
 /* ===== Reproductor ===== */
-const au=new Audio();au.preload='auto';au.volume=S.vol;
+const au=new Audio();au.preload='auto';au.volume=Scan?1:S.vol;
 let url='',tok=0,drag=false;
 async function play(list,i){S.queue=list.map(s=>s.id);S.idx=i;await load()}
 async function load(){
@@ -121,15 +121,18 @@ const skip=d=>{if(S.idx>=0)au.currentTime=Math.min(Math.max(0,au.currentTime+d),
 function dropFromQueue(id){
   const k=S.queue.indexOf(id);if(k<0)return;
   S.queue.splice(k,1);
-  if(k===S.idx){tok++;au.pause();au.removeAttribute('src');au.load();S.idx=-1;S.queue=[];paintPlayer()}
+  if(k===S.idx){tok++;au.pause();au.removeAttribute('src');au.load();S.idx=-1;S.queue=[];paintPlayer();if(Scan)Scan.stopPlayback().catch(()=>{})}
   else if(k<S.idx)S.idx--;
 }
-let svcT;
-au.onplay=()=>{paintState();clearTimeout(svcT);const s=byId(S.queue[S.idx]);if(Scan&&s)Scan.startPlayback({title:s.title,artist:s.artist}).catch(()=>{})};
-au.onpause=()=>{paintState();clearTimeout(svcT);svcT=setTimeout(()=>{if(au.paused&&Scan)Scan.stopPlayback().catch(()=>{})},5000)};
+let psT;
+const pushSoon=()=>{clearTimeout(psT);psT=setTimeout(()=>{
+  const s=byId(S.queue[S.idx]);if(!Scan||!s)return;
+  Scan.updatePlayback({title:s.title,artist:s.artist,dur:isFinite(au.duration)?au.duration:(s.dur||0),pos:au.currentTime||0,playing:!au.paused,hue:hue(s.title),letter:[...s.title][0]||'♪'}).catch(()=>{});
+},150)};
+au.onplay=au.onpause=()=>{paintState();pushSoon()};
 au.onended=()=>{if(S.idx<S.queue.length-1)step(1);else{au.currentTime=0;paintState()}};
 au.onerror=()=>{if(au.src)toast('Error al reproducir el archivo')};
-au.onloadedmetadata=()=>{$('dur').textContent=fmt(au.duration)};
+au.onloadedmetadata=()=>{$('dur').textContent=fmt(au.duration);pushSoon()};
 au.ontimeupdate=()=>{
   const d=au.duration||0,r=d?au.currentTime/d:0;
   if(!drag){$('seek').value=r*1000;pct($('seek'))}
@@ -162,33 +165,36 @@ function markRows(){
 }
 const seek=$('seek'),vol=$('vol');
 seek.oninput=()=>{drag=true;pct(seek);$('cur').textContent=fmt(seek.value/1000*(au.duration||0))};
-seek.onchange=()=>{if(au.duration)au.currentTime=seek.value/1000*au.duration;drag=false};
+seek.onchange=()=>{if(au.duration)au.currentTime=seek.value/1000*au.duration;drag=false;pushSoon()};
+let volDrag=false;
 vol.value=S.vol;pct(vol);
-vol.oninput=()=>{au.volume=+vol.value;pct(vol)};
-vol.onchange=()=>{S.vol=au.volume;save()};
+vol.oninput=()=>{volDrag=true;pct(vol);if(Scan)Scan.setVolume({value:+vol.value}).catch(()=>{});else au.volume=+vol.value};
+vol.onchange=()=>{if(!Scan){S.vol=au.volume;save()}setTimeout(()=>volDrag=false,400)};
+const syncVol=()=>{if(!Scan||volDrag||document.hidden)return;
+  Scan.getVolume().then(r=>{if(Math.abs(r.value-+vol.value)>0.01){vol.value=r.value;pct(vol)}}).catch(()=>{})};
 if('mediaSession' in navigator){const m=navigator.mediaSession;
   [['play',()=>au.play()],['pause',()=>au.pause()],['previoustrack',prev],['nexttrack',()=>step(1)],['seekbackward',()=>skip(-10)],['seekforward',()=>skip(10)]]
   .forEach(([a,f])=>{try{m.setActionHandler(a,f)}catch{}})}
 
-/* Pantalla completa y botón «atrás»: atrás cierra lo abierto o vuelve a la biblioteca,
-   y mientras hay música cargada nunca saca al usuario de la app */
+/* Pantalla completa del reproductor y botón «atrás» (lo llama la app de Android) */
 const openFull=()=>$('full').classList.add('open');
 const closeFull=()=>$('full').classList.remove('open');
-let trapped=false;
-const trap=()=>{if(!trapped){history.pushState({s:1},'');trapped=true}};
-addEventListener('popstate',()=>{
-  trapped=false;let used=true;
-  if($('sheet').classList.contains('open'))closeSheet();
-  else if($('dlg').classList.contains('open'))$('dlgC').click();
-  else if($('full').classList.contains('open'))closeFull();
-  else if(S.tab==='lists'&&S.listId){S.listId=null;render()}
-  else if(S.tab!=='lib'){S.tab='lib';render()}
-  else used=false;
-  if(used||S.idx>=0)trap();
-  else toast('Pulsa atrás otra vez para salir');
-});
-document.addEventListener('pointerdown',trap,true);
-trap();
+window.ondaBack=()=>{
+  if($('sheet').classList.contains('open')){closeSheet();return true}
+  if($('dlg').classList.contains('open')){$('dlgC').click();return true}
+  if($('full').classList.contains('open')){closeFull();return true}
+  if(S.tab==='lists'&&S.listId){S.listId=null;render();return true}
+  if(S.tab!=='lib'){S.tab='lib';render();return true}
+  return false;
+};
+/* Órdenes desde la notificación */
+window.ondaCmd=c=>{
+  if(c==='play')au.play().catch(()=>{});
+  else if(c==='pause')au.pause();
+  else if(c==='next')step(1);
+  else if(c==='prev')prev();
+  else if(c.startsWith('seek:')&&au.duration)au.currentTime=Math.min(+c.slice(5),au.duration);
+};
 
 /* ===== Menús y diálogos ===== */
 function sheet(title,items){
@@ -304,7 +310,7 @@ $('mini').onclick=e=>{if(!e.target.closest('#mPlay'))openFull()};
   document.querySelectorAll('[data-ic]').forEach(e=>e.innerHTML=I(e.dataset.ic));
   try{S.songs=await req((await store('meta')).getAll())}catch{toast('No se pudo abrir la biblioteca')}
   render();paintState();
-  if(Scan){syncDevice();document.addEventListener('visibilitychange',()=>{if(!document.hidden)syncDevice()})}
+  if(Scan){syncVol();setInterval(syncVol,500);syncDevice();document.addEventListener('visibilitychange',()=>{if(!document.hidden)syncDevice()})}
   navigator.storage?.persist?.();
   if(!NATIVE&&'serviceWorker' in navigator&&location.protocol.startsWith('http'))navigator.serviceWorker.register('sw.js').catch(()=>{});
 })();

@@ -2,10 +2,13 @@ package com.onda.music;
 
 import android.Manifest;
 import android.content.ContentUris;
+import android.content.Context;
 import android.content.Intent;
 import android.database.Cursor;
 import android.net.Uri;
+import android.media.AudioManager;
 import android.os.Build;
+import android.webkit.WebView;
 import android.provider.MediaStore;
 import java.util.ArrayList;
 import java.util.List;
@@ -46,14 +49,36 @@ public class MusicScannerPlugin extends Plugin {
         call.resolve(r);
     }
 
+    static WebView web;
+
+    @Override
+    public void load() { web = getBridge().getWebView(); }
+
+    static void js(final String code) {
+        final WebView w = web;
+        if (w != null) w.post(new Runnable() { public void run() { w.evaluateJavascript(code, null); } });
+    }
+
     @PluginMethod
-    public void startPlayback(PluginCall call) {
+    public void updatePlayback(PluginCall call) {
         try {
+            String t = call.getString("title", "Onda");
+            String ar = call.getString("artist", "");
+            String lt = call.getString("letter", "♪");
+            double dur = call.getDouble("dur", 0.0);
+            double pos = call.getDouble("pos", 0.0);
+            boolean pl = call.getBoolean("playing", false);
+            int hue = call.getInt("hue", 265);
             Intent i = new Intent(getContext(), MusicService.class);
-            i.putExtra("title", call.getString("title", "Onda"));
-            i.putExtra("artist", call.getString("artist", ""));
-            if (Build.VERSION.SDK_INT >= 26) getContext().startForegroundService(i);
-            else getContext().startService(i);
+            i.putExtra("title", t);
+            i.putExtra("artist", ar);
+            i.putExtra("letter", lt);
+            i.putExtra("dur", dur);
+            i.putExtra("pos", pos);
+            i.putExtra("playing", pl);
+            i.putExtra("hue", hue);
+            if (MusicService.running || Build.VERSION.SDK_INT < 26) getContext().startService(i);
+            else getContext().startForegroundService(i);
             call.resolve();
         } catch (Exception e) { call.reject(String.valueOf(e.getMessage())); }
     }
@@ -62,6 +87,27 @@ public class MusicScannerPlugin extends Plugin {
     public void stopPlayback(PluginCall call) {
         getContext().stopService(new Intent(getContext(), MusicService.class));
         call.resolve();
+    }
+
+    @PluginMethod
+    public void getVolume(PluginCall call) {
+        AudioManager am = (AudioManager) getContext().getSystemService(Context.AUDIO_SERVICE);
+        int max = am.getStreamMaxVolume(AudioManager.STREAM_MUSIC);
+        int cur = am.getStreamVolume(AudioManager.STREAM_MUSIC);
+        JSObject r = new JSObject();
+        r.put("value", max > 0 ? (double) cur / max : 0.0);
+        call.resolve(r);
+    }
+
+    @PluginMethod
+    public void setVolume(PluginCall call) {
+        try {
+            AudioManager am = (AudioManager) getContext().getSystemService(Context.AUDIO_SERVICE);
+            int max = am.getStreamMaxVolume(AudioManager.STREAM_MUSIC);
+            double v = call.getDouble("value", 0.5);
+            am.setStreamVolume(AudioManager.STREAM_MUSIC, (int) Math.round(v * max), 0);
+            call.resolve();
+        } catch (Exception e) { call.reject(String.valueOf(e.getMessage())); }
     }
 
     private static String s(String v) { return v == null ? "" : v; }
