@@ -24,11 +24,15 @@ jobs:
           mv icon.svg www/icons/
       - run: npm i @capacitor/core @capacitor/cli @capacitor/android
       - run: npx cap add android
-      - name: Activar lector de música
+      - name: Activar música del teléfono y segundo plano
         run: |
           D=android/app/src/main/java/com/onda/music
-          cp MusicScannerPlugin.java MainActivity.java $D/
-          sed -i 's#</manifest>#<uses-permission android:name="android.permission.READ_MEDIA_AUDIO"/><uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32"/></manifest>#' android/app/src/main/AndroidManifest.xml
+          M=android/app/src/main/AndroidManifest.xml
+          cp MusicScannerPlugin.java MusicService.java MainActivity.java $D/
+          P='<uses-permission android:name="android.permission.READ_MEDIA_AUDIO"/><uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32"/><uses-permission android:name="android.permission.FOREGROUND_SERVICE"/><uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK"/><uses-permission android:name="android.permission.POST_NOTIFICATIONS"/><uses-permission android:name="android.permission.WAKE_LOCK"/>'
+          sed -i "s#</manifest>#$P</manifest>#" $M
+          sed -i 's#</application>#<service android:name=".MusicService" android:exported="false" android:foregroundServiceType="mediaPlayback"/></application>#' $M
+          grep -c MusicService $M
       - run: npx cap sync android
       - name: Firma fija y número de versión
         run: |
